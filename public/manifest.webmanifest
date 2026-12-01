@@ -1,0 +1,39 @@
+{
+  "name": "PUB RUBIO — Pedidos Online",
+  "short_name": "Pub Rubio",
+  "description": "Carta digital y pedidos online de Pub Rubio (Desde 1987). Montados, panninis, hamburguesas ibéricas y pizzas.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#121411",
+  "theme_color": "#B84324",
+  "lang": "es",
+  "categories": ["food", "shopping"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Ver Carta",
+      "short_name": "Carta",
+      "url": "/#carta-section"
+    },
+    {
+      "name": "Panel Admin",
+      "short_name": "Admin",
+      "url": "/admin"
+    }
+  ]
+}
