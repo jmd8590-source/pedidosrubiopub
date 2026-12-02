@@ -13,33 +13,18 @@ if (process.env.SKIP_OBFUSCATION === "1") {
   process.exit(0);
 }
 
-// Busca las carpetas "static/chunks" generadas por Next (en local están en .next;
-// en Vercel el adaptador de compilación puede moverlas a .vercel/output u otra ruta).
-async function findChunkDirs(dir, depth = 0, out = []) {
-  if (depth > 7 || !existsSync(dir)) return out;
-  let entries = [];
-  try {
-    entries = await readdir(dir, { withFileTypes: true });
-  } catch {
-    return out;
-  }
-  for (const e of entries) {
-    if (!e.isDirectory() || e.name === "node_modules" || e.name === "cache" || e.name === "server") continue;
-    const full = path.join(dir, e.name);
-    if (e.name === "chunks" && path.basename(dir) === "static") out.push(full);
-    else await findChunkDirs(full, depth + 1, out);
-  }
-  return out;
-}
-const CANDIDATES = [
-  ...(await findChunkDirs(path.resolve(".next"))),
-  ...(await findChunkDirs(path.resolve(".vercel"))),
-];
+// Carpetas con el JavaScript que se envía al navegador. En local Next lo deja en
+// .next/static; en Vercel el adaptador puede copiarlo además a .next/output o .vercel/output.
+const ROOTS = [".next/static", ".next/output", ".vercel/output/static"]
+  .map((p) => path.resolve(p))
+  .filter((p) => existsSync(p));
+// Nunca se toca código de servidor ni cachés
+const EXCLUDED = new Set(["server", "functions", "cache", "node_modules"]);
+const CANDIDATES = ROOTS;
 if (CANDIDATES.length === 0) {
   const show = async (d) => (existsSync(d) ? (await readdir(d)).join(", ") : "(no existe)");
   console.error("✗ No se encontraron los archivos compilados para ofuscar");
   console.error(`  .next: ${await show(".next")}`);
-  console.error(`  .vercel: ${await show(".vercel")}`);
   process.exit(1);
 }
 const MAX_BYTES = 400_000; // los chunks grandes son librerías de terceros
@@ -51,7 +36,9 @@ async function walk(dir) {
   const out = [];
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...(await walk(full)));
+    if (entry.isDirectory()) {
+      if (!EXCLUDED.has(entry.name)) out.push(...(await walk(full)));
+    }
     else if (entry.name.endsWith(".js")) out.push(full);
   }
   return out;
@@ -87,5 +74,9 @@ for (const file of files) {
   });
   await writeFile(file, result.getObfuscatedCode());
   done++;
+}
+if (done === 0) {
+  console.error("✗ No se ha ofuscado ningún archivo: revisa la ruta de compilación");
+  process.exit(1);
 }
 console.log(`✓ Ofuscados ${done} archivos de código propio`);
