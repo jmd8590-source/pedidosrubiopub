@@ -3,6 +3,7 @@
  * Ajustes conservadores para no romper la hidratación ni el rendimiento.
  * Se puede desactivar con SKIP_OBFUSCATION=1.
  */
+import { existsSync } from "node:fs";
 import { readdir, readFile, writeFile, stat } from "node:fs/promises";
 import path from "node:path";
 import JavaScriptObfuscator from "javascript-obfuscator";
@@ -12,7 +13,15 @@ if (process.env.SKIP_OBFUSCATION === "1") {
   process.exit(0);
 }
 
-const root = path.resolve(".next/static/chunks");
+// En local Next deja los archivos en .next; en Vercel también pueden estar ya copiados en .vercel/output
+const CANDIDATES = [
+  ".next/static/chunks",
+  ".vercel/output/static/_next/static/chunks",
+].map((p) => path.resolve(p)).filter((p) => existsSync(p));
+if (CANDIDATES.length === 0) {
+  console.error("✗ No se encontraron los archivos compilados para ofuscar");
+  process.exit(1);
+}
 const MAX_BYTES = 400_000; // los chunks grandes son librerías de terceros
 const FRAMEWORK = /(framework|main|webpack|polyfill|turbopack|react|next)/i;
 // Solo se ofuscan chunks que contienen código propio (marcadores de la app)
@@ -28,7 +37,8 @@ async function walk(dir) {
   return out;
 }
 
-const files = await walk(root);
+const files = (await Promise.all(CANDIDATES.map(walk))).flat();
+console.log(`Carpetas: ${CANDIDATES.map((c) => path.relative(".", c)).join(", ")}`);
 let done = 0;
 for (const file of files) {
   if (FRAMEWORK.test(path.basename(file))) continue;
