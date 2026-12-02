@@ -13,7 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
-import { createOrder } from "@/lib/dataService";
+import { createOrder, DataError } from "@/lib/dataService";
 import { formatPrice, translateIngredient } from "@/i18n/translations";
 import type { Order, PaymentMethod, PickupType } from "@/types/menu";
 
@@ -50,6 +50,10 @@ export function CartDrawer() {
   const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (cart.length === 0) return;
+    if (!user) {
+      setAuthOpen(true);
+      return;
+    }
     if (effectiveName.trim().length < 2) {
       setError(t.cart.customerNamePlaceholder);
       return;
@@ -61,7 +65,6 @@ export function CartDrawer() {
       const order = await createOrder({
         customerName: effectiveName.trim(),
         customerPhone: customerPhone.trim() || undefined,
-        userId: user?.id || "guest",
         pickupType,
         paymentMethod,
         notes: notes.trim() || undefined,
@@ -79,8 +82,9 @@ export function CartDrawer() {
       await refreshOrders();
       setCompletedOrder(order);
       showToast(`${t.cart.orderSuccessTitle} ${order.orderCode}`);
-    } catch {
-      setError(t.auth.errorGeneric);
+    } catch (err) {
+      setError(err instanceof DataError ? t.errors[err.code] : t.errors.UNKNOWN);
+      if (err instanceof DataError && err.code === "LOGIN_REQUIRED") setAuthOpen(true);
     } finally {
       setSubmitting(false);
     }
@@ -93,7 +97,7 @@ export function CartDrawer() {
       aria-modal="true"
       aria-label={t.cart.title}
     >
-      <div className="flex h-full w-full max-w-md flex-col border-l border-[var(--border-strong)] bg-[var(--bg-elevated)] shadow-2xl">
+      <div className="flex h-[100dvh] w-full max-w-md flex-col pb-[env(safe-area-inset-bottom)] border-l border-[var(--border-strong)] bg-[var(--bg-elevated)] shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-6 py-4">
           <div className="flex items-center gap-2.5">
@@ -202,7 +206,7 @@ export function CartDrawer() {
                       <button
                         type="button"
                         onClick={() => removeFromCart(item.cartItemId)}
-                        aria-label="Eliminar"
+                        aria-label={`${t.admin.products.deleteProduct}: ${item.productName[locale]}`}
                         className="rounded-lg p-1 text-[var(--fg-muted)] hover:text-red-500"
                       >
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -214,7 +218,7 @@ export function CartDrawer() {
                         <button
                           type="button"
                           onClick={() => updateCartQuantity(item.cartItemId, -1)}
-                          aria-label="Restar"
+                          aria-label={`− ${item.productName[locale]}`}
                           className="p-1.5 text-[var(--fg-primary)] hover:text-[var(--accent-ember)]"
                         >
                           <Minus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -225,7 +229,7 @@ export function CartDrawer() {
                         <button
                           type="button"
                           onClick={() => updateCartQuantity(item.cartItemId, 1)}
-                          aria-label="Sumar"
+                          aria-label={`+ ${item.productName[locale]}`}
                           className="p-1.5 text-[var(--fg-primary)] hover:text-[var(--accent-ember)]"
                         >
                           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -408,14 +412,24 @@ export function CartDrawer() {
                 {formatPrice(cartTotal)}
               </span>
             </div>
-            <button
-              type="submit"
-              form="checkout-form"
-              disabled={submitting}
-              className="mt-3 w-full rounded-xl bg-[var(--accent-ember)] py-3 text-sm font-semibold text-white shadow-md transition-all hover:bg-[var(--accent-ember-hover)] disabled:opacity-60"
-            >
-              {submitting ? t.cart.placingOrder : t.cart.confirmOrder}
-            </button>
+            {user ? (
+              <button
+                type="submit"
+                form="checkout-form"
+                disabled={submitting}
+                className="mt-3 w-full rounded-xl bg-[var(--accent-ember)] py-3 text-sm font-semibold text-white shadow-md transition-all hover:bg-[var(--accent-ember-hover)] disabled:opacity-60"
+              >
+                {submitting ? t.cart.placingOrder : t.cart.confirmOrder}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setAuthOpen(true)}
+                className="mt-3 w-full rounded-xl bg-[var(--accent-ember)] py-3 text-sm font-semibold text-white shadow-md transition-all hover:bg-[var(--accent-ember-hover)]"
+              >
+                {t.cartx.loginToOrder}
+              </button>
+            )}
           </div>
         )}
       </div>

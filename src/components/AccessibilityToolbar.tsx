@@ -23,7 +23,8 @@ export function AccessibilityToolbar() {
         aria-expanded={a11yOpen}
         aria-controls="a11y-panel"
         aria-label={t.accessibility.title}
-        className="fixed bottom-5 left-5 z-40 flex h-12 w-12 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--fg-primary)] shadow-lg transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--accent-ember)] hover:text-[var(--accent-ember)]"
+        data-tour="a11y"
+        className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-5 z-40 flex h-12 w-12 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--fg-primary)] shadow-lg transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--accent-ember)] hover:text-[var(--accent-ember)]"
       >
         <Accessibility className="h-5 w-5" aria-hidden="true" />
       </button>

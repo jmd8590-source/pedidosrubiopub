@@ -218,3 +218,64 @@ html[data-highlight-links="true"] button {
     break-inside: avoid;
   }
 }
+
+/* ===== Aviso de pedido nuevo (dueño) ===== */
+@keyframes new-order-flash {
+  0%,
+  100% {
+    background-color: rgba(220, 38, 38, 0.92);
+  }
+  50% {
+    background-color: rgba(245, 158, 11, 0.92);
+  }
+}
+@keyframes new-order-bell {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  20% {
+    transform: rotate(-18deg);
+  }
+  40% {
+    transform: rotate(16deg);
+  }
+  60% {
+    transform: rotate(-10deg);
+  }
+  80% {
+    transform: rotate(6deg);
+  }
+}
+.new-order-flash {
+  /* 1 ciclo por segundo: por debajo del umbral de 3 destellos/s (WCAG 2.3.1) */
+  animation: new-order-flash 1s ease-in-out infinite;
+}
+.new-order-bell {
+  animation: new-order-bell 1s ease-in-out infinite;
+  transform-origin: top center;
+}
+@media (prefers-reduced-motion: reduce) {
+  .new-order-flash,
+  .new-order-bell {
+    animation: none;
+  }
+  .new-order-flash {
+    background-color: rgba(220, 38, 38, 0.94);
+  }
+}
+html[data-reduce-motion="true"] .new-order-flash {
+  background-color: rgba(220, 38, 38, 0.94);
+}
+
+/* ===== Tour guiado ===== */
+.tour-spotlight {
+  position: fixed;
+  z-index: 90;
+  pointer-events: none;
+  border-radius: 14px;
+  outline: 3px solid var(--accent-ember);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.6);
+  transition: all 0.25s ease;
+}

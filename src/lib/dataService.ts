@@ -1,9 +1,5 @@
-import { buildDemoOrders, INITIAL_MENU_PRODUCTS } from "@/data/menuSeed";
-import {
-  APPWRITE_CONFIG,
-  getAppwriteServices,
-  isAppwriteConfigured,
-} from "@/lib/appwrite";
+import { INITIAL_MENU_PRODUCTS } from "@/data/menuSeed";
+import { getNhost, isNhostConfigured, OWNER_ROLE } from "@/lib/nhost";
 import { orderInputSchema, productInputSchema } from "@/lib/validation";
 import type {
   AllergenId,
@@ -17,544 +13,456 @@ import type {
   Product,
 } from "@/types/menu";
 
-const STORAGE_KEYS = {
-  products: "pubrubio_products_v1",
-  orders: "pubrubio_orders_v1",
-  users: "pubrubio_users_v1",
-  session: "pubrubio_session_v1",
-};
+/**
+ * Capa de datos de la app sobre Nhost (Hasura GraphQL + Auth).
+ *
+ * Importante: si Nhost falla NO se guarda nada "en local" haciendo creer al
+ * cliente que su pedido ha llegado. Se lanza un error y la interfaz lo avisa.
+ */
 
-export const DEMO_ADMIN_CREDENTIALS = {
-  email: APPWRITE_CONFIG.adminEmail,
-  password: "PubRubio1987!",
-};
+export type DataErrorCode =
+  | "NOT_CONFIGURED"
+  | "LOGIN_REQUIRED"
+  | "EMAIL_EXISTS"
+  | "INVALID_CREDENTIALS"
+  | "EMAIL_NOT_VERIFIED"
+  | "WEAK_PASSWORD"
+  | "RATE_LIMIT"
+  | "PRODUCT_UNAVAILABLE"
+  | "NETWORK"
+  | "UNKNOWN";
 
-function isBrowser(): boolean {
-  return typeof window !== "undefined";
-}
-
-function readLocal<T>(key: string, fallback: T): T {
-  if (!isBrowser()) return fallback;
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return fallback;
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
+export class DataError extends Error {
+  constructor(public code: DataErrorCode) {
+    super(code);
+    this.name = "DataError";
   }
 }
 
-function writeLocal<T>(key: string, value: T): void {
-  if (!isBrowser()) return;
+export function getDataSourceMode(): "nhost" | "offline" {
+  return isNhostConfigured() ? "nhost" : "offline";
+}
+
+function requireNhost() {
+  const nhost = getNhost();
+  if (!nhost) throw new DataError("NOT_CONFIGURED");
+  return nhost;
+}
+
+function extractMessage(err: unknown): string {
+  if (!err || typeof err !== "object") return String(err ?? "");
+  const anyErr = err as { message?: string; body?: unknown };
+  const body = anyErr.body as
+    | { errors?: { message?: string }[]; error?: string; message?: string }
+    | undefined;
+  return [
+    anyErr.message,
+    body?.error,
+    body?.message,
+    ...(body?.errors?.map((e) => e.message) ?? []),
+  ]
+    .filter(Boolean)
+    .join(" | ");
+}
+
+function toDataError(err: unknown): DataError {
+  if (err instanceof DataError) return err;
+  const msg = extractMessage(err);
+  if (/RATE_LIMIT|too-many-requests|too many requests/i.test(msg)) return new DataError("RATE_LIMIT");
+  if (/PRODUCT_UNAVAILABLE/.test(msg)) return new DataError("PRODUCT_UNAVAILABLE");
+  if (/LOGIN_REQUIRED|JWT|jwt/.test(msg)) return new DataError("LOGIN_REQUIRED");
+  if (/email-already-in-use|already in use|already exists/i.test(msg)) return new DataError("EMAIL_EXISTS");
+  if (/unverified|not verified|email-not-verified/i.test(msg)) return new DataError("EMAIL_NOT_VERIFIED");
+  if (/password.*(pwned|weak|short|length)|password-too-short|password-in-hibp/i.test(msg)) return new DataError("WEAK_PASSWORD");
+  if (/invalid-email-password|incorrect|invalid email or password|unauthorized/i.test(msg)) return new DataError("INVALID_CREDENTIALS");
+  if (/Failed to fetch|NetworkError|network/i.test(msg)) return new DataError("NETWORK");
+  return new DataError("UNKNOWN");
+}
+
+async function gql<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
+  const nhost = requireNhost();
   try {
-    window.localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Ignore storage quota errors gracefully
+    const res = await nhost.graphql.request<T>({ query, variables });
+    if (!res.body.data) throw new DataError("UNKNOWN");
+    return res.body.data;
+  } catch (err) {
+    throw toDataError(err);
   }
 }
 
-function mapAppwriteProduct(doc: Record<string, unknown>): Product {
+// ======================= MAPPERS =======================
+
+interface ProductRow {
+  id: string;
+  number: number | null;
+  category: string;
+  name_es: string;
+  name_en: string;
+  name_pt: string;
+  description_es: string;
+  description_en: string;
+  description_pt: string;
+  ingredients: string[];
+  allergens: string[];
+  price: number | string;
+  in_stock: boolean;
+  is_new: boolean;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+const PRODUCT_FIELDS = `id number category name_es name_en name_pt description_es description_en description_pt ingredients allergens price in_stock is_new sort_order created_at updated_at`;
+
+function mapProduct(row: ProductRow): Product {
+  const hasDescription = Boolean(row.description_es || row.description_en || row.description_pt);
   return {
-    id: String(doc.$id),
-    number:
-      typeof doc.number === "number" && doc.number > 0 ? doc.number : null,
-    category: (doc.category as CategoryId) || "montados",
+    id: row.id,
+    number: row.number && row.number > 0 ? row.number : null,
+    category: row.category as CategoryId,
     name: {
-      es: String(doc.nameEs || ""),
-      en: String(doc.nameEn || doc.nameEs || ""),
-      pt: String(doc.namePt || doc.nameEs || ""),
+      es: row.name_es,
+      en: row.name_en || row.name_es,
+      pt: row.name_pt || row.name_es,
     },
-    description:
-      doc.descriptionEs || doc.descriptionEn || doc.descriptionPt
-        ? {
-            es: String(doc.descriptionEs || ""),
-            en: String(doc.descriptionEn || doc.descriptionEs || ""),
-            pt: String(doc.descriptionPt || doc.descriptionEs || ""),
-          }
-        : undefined,
-    ingredients: Array.isArray(doc.ingredients)
-      ? (doc.ingredients as string[])
-      : [],
-    allergens: Array.isArray(doc.allergens)
-      ? (doc.allergens as AllergenId[])
-      : [],
-    price: Number(doc.price || 0),
-    inStock: Boolean(doc.inStock ?? true),
-    isNew: Boolean(doc.isNew ?? false),
-    sortOrder: Number(doc.sortOrder ?? 999),
-    createdAt: doc.$createdAt ? String(doc.$createdAt) : undefined,
-    updatedAt: doc.$updatedAt ? String(doc.$updatedAt) : undefined,
+    description: hasDescription
+      ? {
+          es: row.description_es,
+          en: row.description_en || row.description_es,
+          pt: row.description_pt || row.description_es,
+        }
+      : undefined,
+    ingredients: Array.isArray(row.ingredients) ? row.ingredients : [],
+    allergens: (Array.isArray(row.allergens) ? row.allergens : []) as AllergenId[],
+    price: Number(row.price),
+    inStock: row.in_stock,
+    isNew: row.is_new,
+    sortOrder: row.sort_order,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
   };
 }
 
-function serializeProductForAppwrite(product: Omit<Product, "id">) {
+function serializeProduct(p: Omit<Product, "id">) {
   return {
-    number: product.number ?? 0,
-    category: product.category,
-    nameEs: product.name.es,
-    nameEn: product.name.en,
-    namePt: product.name.pt,
-    descriptionEs: product.description?.es || "",
-    descriptionEn: product.description?.en || "",
-    descriptionPt: product.description?.pt || "",
-    ingredients: product.ingredients,
-    allergens: product.allergens,
-    price: product.price,
-    inStock: product.inStock,
-    isNew: product.isNew,
-    sortOrder: product.sortOrder ?? 999,
+    number: p.number ?? null,
+    category: p.category,
+    name_es: p.name.es,
+    name_en: p.name.en,
+    name_pt: p.name.pt,
+    description_es: p.description?.es || "",
+    description_en: p.description?.en || "",
+    description_pt: p.description?.pt || "",
+    ingredients: p.ingredients,
+    allergens: p.allergens,
+    price: p.price,
+    in_stock: p.inStock,
+    is_new: p.isNew,
+    sort_order: p.sortOrder ?? 999,
   };
 }
 
-function mapAppwriteOrder(doc: Record<string, unknown>): Order {
-  let items: OrderItemSnapshot[] = [];
-  if (typeof doc.itemsJson === "string") {
-    try {
-      items = JSON.parse(doc.itemsJson) as OrderItemSnapshot[];
-    } catch {
-      items = [];
-    }
-  }
+export interface OrderRow {
+  id: string;
+  order_code: string;
+  user_id: string | null;
+  customer_name: string;
+  customer_phone: string;
+  pickup_type: string;
+  payment_method: string;
+  notes: string;
+  status: string;
+  total: number | string;
+  items_count: number;
+  seen_at: string | null;
+  created_at: string;
+  items: {
+    product_id: string | null;
+    product_number: number | null;
+    product_name: string;
+    unit_price: number | string;
+    quantity: number;
+    removed_ingredients: string[];
+    notes: string;
+  }[];
+}
+
+export const ORDER_FIELDS = `id order_code user_id customer_name customer_phone pickup_type payment_method notes status total items_count seen_at created_at items(order_by: {created_at: asc}) { product_id product_number product_name unit_price quantity removed_ingredients notes }`;
+
+export function mapOrder(row: OrderRow): Order {
+  const items: OrderItemSnapshot[] = (row.items || []).map((it) => ({
+    productId: it.product_id || "",
+    productNumber: it.product_number,
+    name: it.product_name,
+    unitPrice: Number(it.unit_price),
+    quantity: it.quantity,
+    removedIngredients: Array.isArray(it.removed_ingredients) ? it.removed_ingredients : [],
+    notes: it.notes || "",
+  }));
   return {
-    id: String(doc.$id),
-    orderCode: String(doc.orderCode || "PR-0000"),
-    customerName: String(doc.customerName || "Cliente"),
-    customerPhone: doc.customerPhone ? String(doc.customerPhone) : undefined,
-    userId: doc.userId ? String(doc.userId) : "guest",
-    pickupType: (doc.pickupType as PickupType) || "bar",
-    paymentMethod: (doc.paymentMethod as PaymentMethod) || "cash",
-    notes: doc.notes ? String(doc.notes) : undefined,
+    id: row.id,
+    orderCode: row.order_code,
+    customerName: row.customer_name,
+    customerPhone: row.customer_phone || undefined,
+    userId: row.user_id || undefined,
+    pickupType: row.pickup_type as PickupType,
+    paymentMethod: row.payment_method as PaymentMethod,
+    notes: row.notes || undefined,
     items,
-    total: Number(doc.total || 0),
-    status: (doc.status as OrderStatus) || "pending",
-    createdAt: String(doc.$createdAt || doc.createdAt || new Date().toISOString()),
+    total: Number(row.total),
+    status: row.status as OrderStatus,
+    itemsCount: row.items_count,
+    seenAt: row.seen_at,
+    createdAt: row.created_at,
   };
-}
-
-export function getDataSourceMode(): "appwrite" | "local" {
-  return isAppwriteConfigured() ? "appwrite" : "local";
 }
 
 // ======================= PRODUCTS =======================
 
 export async function fetchProducts(): Promise<Product[]> {
-  const services = getAppwriteServices();
-  if (services) {
-    try {
-      const res = await services.databases.listDocuments(
-        APPWRITE_CONFIG.databaseId,
-        APPWRITE_CONFIG.productsCollectionId,
-        [services.Query.limit(200), services.Query.orderAsc("sortOrder")]
-      );
-      if (res.documents.length > 0) {
-        return res.documents.map((doc) =>
-          mapAppwriteProduct(doc as unknown as Record<string, unknown>)
-        );
-      }
-    } catch {
-      // Fallback smoothly if Appwrite project isn't initialized yet
-    }
+  if (!getNhost()) {
+    // Sin backend configurado solo se muestra la carta (no se puede pedir).
+    return [...INITIAL_MENU_PRODUCTS].sort((a, b) => a.sortOrder - b.sortOrder);
   }
-
-  const stored = readLocal<Product[] | null>(STORAGE_KEYS.products, null);
-  if (stored && stored.length > 0) {
-    return [...stored].sort((a, b) => a.sortOrder - b.sortOrder);
-  }
-  writeLocal(STORAGE_KEYS.products, INITIAL_MENU_PRODUCTS);
-  return [...INITIAL_MENU_PRODUCTS];
+  const data = await gql<{ products: ProductRow[] }>(
+    `query Products { products(order_by: [{sort_order: asc}, {created_at: asc}]) { ${PRODUCT_FIELDS} } }`,
+  );
+  return data.products.map(mapProduct);
 }
 
-export async function createProduct(
-  input: Omit<Product, "id">
-): Promise<Product> {
+export async function createProduct(input: Omit<Product, "id">): Promise<Product> {
   const parsed = productInputSchema.parse(input);
-  const sortOrder = parsed.sortOrder ?? Date.now() % 10000;
-  const payload: Omit<Product, "id"> = {
-    ...parsed,
-    sortOrder,
-  };
-
-  const services = getAppwriteServices();
-  if (services) {
-    try {
-      const doc = await services.databases.createDocument(
-        APPWRITE_CONFIG.databaseId,
-        APPWRITE_CONFIG.productsCollectionId,
-        services.ID.unique(),
-        serializeProductForAppwrite(payload)
-      );
-      return mapAppwriteProduct(doc as unknown as Record<string, unknown>);
-    } catch {
-      // Fall through to local persistence
-    }
-  }
-
-  const current = await fetchProducts();
-  const created: Product = {
-    ...payload,
-    id: `prod-${Date.now()}`,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  };
-  writeLocal(STORAGE_KEYS.products, [...current, created]);
-  return created;
+  const data = await gql<{ insert_products_one: ProductRow }>(
+    `mutation CreateProduct($obj: products_insert_input!) { insert_products_one(object: $obj) { ${PRODUCT_FIELDS} } }`,
+    { obj: serializeProduct({ ...parsed, sortOrder: parsed.sortOrder ?? 999 }) },
+  );
+  return mapProduct(data.insert_products_one);
 }
 
 export async function updateProduct(
   id: string,
-  updates: Partial<Omit<Product, "id">>
+  updates: Partial<Omit<Product, "id">>,
+  current?: Product,
 ): Promise<Product> {
-  const current = await fetchProducts();
-  const existing = current.find((p) => p.id === id);
-  if (!existing) {
-    throw new Error("Product not found");
-  }
-
+  if (!current) throw new DataError("UNKNOWN");
   const merged: Omit<Product, "id"> = {
-    number: updates.number !== undefined ? updates.number : existing.number,
-    category: updates.category ?? existing.category,
-    name: updates.name ?? existing.name,
-    description:
-      updates.description !== undefined
-        ? updates.description
-        : existing.description,
-    ingredients: updates.ingredients ?? existing.ingredients,
-    allergens: updates.allergens ?? existing.allergens,
-    price: updates.price ?? existing.price,
-    inStock: updates.inStock ?? existing.inStock,
-    isNew: updates.isNew ?? existing.isNew,
-    sortOrder: updates.sortOrder ?? existing.sortOrder,
+    number: updates.number !== undefined ? updates.number : current.number,
+    category: updates.category ?? current.category,
+    name: updates.name ?? current.name,
+    description: updates.description !== undefined ? updates.description : current.description,
+    ingredients: updates.ingredients ?? current.ingredients,
+    allergens: updates.allergens ?? current.allergens,
+    price: updates.price ?? current.price,
+    inStock: updates.inStock ?? current.inStock,
+    isNew: updates.isNew ?? current.isNew,
+    sortOrder: updates.sortOrder ?? current.sortOrder,
   };
-
-  productInputSchema.parse(merged);
-
-  const services = getAppwriteServices();
-  if (services) {
-    try {
-      const doc = await services.databases.updateDocument(
-        APPWRITE_CONFIG.databaseId,
-        APPWRITE_CONFIG.productsCollectionId,
-        id,
-        serializeProductForAppwrite(merged)
-      );
-      return mapAppwriteProduct(doc as unknown as Record<string, unknown>);
-    } catch {
-      // Fall through to local persistence
-    }
-  }
-
-  const updated: Product = {
-    ...merged,
-    id,
-    createdAt: existing.createdAt,
-    updatedAt: new Date().toISOString(),
-  };
-  writeLocal(
-    STORAGE_KEYS.products,
-    current.map((p) => (p.id === id ? updated : p))
+  const parsed = productInputSchema.parse(merged);
+  const data = await gql<{ update_products_by_pk: ProductRow | null }>(
+    `mutation UpdateProduct($id: uuid!, $set: products_set_input!) { update_products_by_pk(pk_columns: {id: $id}, _set: $set) { ${PRODUCT_FIELDS} } }`,
+    { id, set: serializeProduct({ ...parsed, sortOrder: parsed.sortOrder ?? current.sortOrder }) },
   );
-  return updated;
+  if (!data.update_products_by_pk) throw new DataError("UNKNOWN");
+  return mapProduct(data.update_products_by_pk);
 }
 
 export async function deleteProduct(id: string): Promise<void> {
-  const services = getAppwriteServices();
-  if (services) {
-    try {
-      await services.databases.deleteDocument(
-        APPWRITE_CONFIG.databaseId,
-        APPWRITE_CONFIG.productsCollectionId,
-        id
-      );
-      return;
-    } catch {
-      // Fall through to local persistence
-    }
-  }
-
-  const current = await fetchProducts();
-  writeLocal(
-    STORAGE_KEYS.products,
-    current.filter((p) => p.id !== id)
-  );
+  await gql(`mutation DeleteProduct($id: uuid!) { delete_products_by_pk(id: $id) { id } }`, { id });
 }
 
 // ======================= ORDERS =======================
 
-export async function fetchOrders(userId?: string): Promise<Order[]> {
-  const services = getAppwriteServices();
-  if (services) {
-    try {
-      const queries = [
-        services.Query.limit(200),
-        services.Query.orderDesc("$createdAt"),
-      ];
-      if (userId) {
-        queries.push(services.Query.equal("userId", userId));
-      }
-      const res = await services.databases.listDocuments(
-        APPWRITE_CONFIG.databaseId,
-        APPWRITE_CONFIG.ordersCollectionId,
-        queries
-      );
-      return res.documents.map((doc) =>
-        mapAppwriteOrder(doc as unknown as Record<string, unknown>)
-      );
-    } catch {
-      // Fall through to local persistence
-    }
-  }
-
-  let stored = readLocal<Order[] | null>(STORAGE_KEYS.orders, null);
-  if (!stored) {
-    stored = buildDemoOrders();
-    writeLocal(STORAGE_KEYS.orders, stored);
-  }
-  const sorted = [...stored].sort(
-    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+export async function fetchOrders(): Promise<Order[]> {
+  const nhost = getNhost();
+  if (!nhost || !nhost.getUserSession()) return [];
+  // Los permisos de Hasura filtran: el cliente solo recibe SUS pedidos,
+  // el dueño recibe todos.
+  const data = await gql<{ orders: OrderRow[] }>(
+    `query Orders { orders(order_by: {created_at: desc}, limit: 500) { ${ORDER_FIELDS} } }`,
   );
-  return userId ? sorted.filter((o) => o.userId === userId) : sorted;
+  return data.orders.map(mapOrder);
 }
 
 export async function createOrder(input: {
   customerName: string;
   customerPhone?: string;
-  userId?: string;
   pickupType: PickupType;
   paymentMethod: PaymentMethod;
   notes?: string;
   items: OrderItemSnapshot[];
 }): Promise<Order> {
+  const nhost = requireNhost();
+  if (!nhost.getUserSession()) throw new DataError("LOGIN_REQUIRED");
   const parsed = orderInputSchema.parse(input);
-  const total = Number(
-    parsed.items
-      .reduce((acc, item) => acc + item.unitPrice * item.quantity, 0)
-      .toFixed(2)
-  );
-  const orderCode = `PR-${Math.floor(1000 + Math.random() * 9000)}`;
-  const nowIso = new Date().toISOString();
 
-  const services = getAppwriteServices();
-  if (services) {
-    try {
-      const doc = await services.databases.createDocument(
-        APPWRITE_CONFIG.databaseId,
-        APPWRITE_CONFIG.ordersCollectionId,
-        services.ID.unique(),
-        {
-          orderCode,
-          customerName: parsed.customerName,
-          customerPhone: parsed.customerPhone || "",
-          userId: input.userId || "guest",
-          pickupType: parsed.pickupType,
-          paymentMethod: parsed.paymentMethod,
-          notes: parsed.notes || "",
-          itemsJson: JSON.stringify(parsed.items),
-          total,
-          status: "pending",
-        }
-      );
-      return mapAppwriteOrder(doc as unknown as Record<string, unknown>);
-    } catch {
-      // Fall through to local persistence
-    }
-  }
-
-  const order: Order = {
-    id: `ord-${Date.now()}`,
-    orderCode,
-    customerName: parsed.customerName,
-    customerPhone: parsed.customerPhone,
-    userId: input.userId || "guest",
-    pickupType: parsed.pickupType,
-    paymentMethod: parsed.paymentMethod,
-    notes: parsed.notes,
-    items: parsed.items,
-    total,
-    status: "pending",
-    createdAt: nowIso,
+  // El precio y el total los fija la base de datos (triggers), no el navegador.
+  const obj = {
+    customer_name: parsed.customerName,
+    customer_phone: (parsed.customerPhone || "").replace(/[^0-9+() .-]/g, "").slice(0, 25),
+    pickup_type: parsed.pickupType,
+    payment_method: parsed.paymentMethod,
+    notes: parsed.notes || "",
+    items: {
+      data: parsed.items.map((it) => ({
+        product_id: it.productId,
+        quantity: it.quantity,
+        removed_ingredients: it.removedIngredients,
+        notes: it.notes,
+      })),
+    },
   };
-
-  const current = await fetchOrders();
-  writeLocal(STORAGE_KEYS.orders, [order, ...current]);
-  return order;
+  const created = await gql<{ insert_orders_one: { id: string } }>(
+    `mutation CreateOrder($obj: orders_insert_input!) { insert_orders_one(object: $obj) { id } }`,
+    { obj },
+  );
+  const data = await gql<{ orders_by_pk: OrderRow | null }>(
+    `query Order($id: uuid!) { orders_by_pk(id: $id) { ${ORDER_FIELDS} } }`,
+    { id: created.insert_orders_one.id },
+  );
+  if (!data.orders_by_pk) throw new DataError("UNKNOWN");
+  return mapOrder(data.orders_by_pk);
 }
 
-export async function updateOrderStatus(
-  id: string,
-  status: OrderStatus
-): Promise<Order> {
-  const services = getAppwriteServices();
-  if (services) {
-    try {
-      const doc = await services.databases.updateDocument(
-        APPWRITE_CONFIG.databaseId,
-        APPWRITE_CONFIG.ordersCollectionId,
-        id,
-        { status }
-      );
-      return mapAppwriteOrder(doc as unknown as Record<string, unknown>);
-    } catch {
-      // Fall through to local persistence
-    }
-  }
-
-  const current = await fetchOrders();
-  const target = current.find((o) => o.id === id);
-  if (!target) throw new Error("Order not found");
-  const updated: Order = { ...target, status };
-  writeLocal(
-    STORAGE_KEYS.orders,
-    current.map((o) => (o.id === id ? updated : o))
+export async function updateOrderStatus(id: string, status: OrderStatus): Promise<void> {
+  await gql(
+    `mutation SetStatus($id: uuid!, $status: String!) { update_orders_by_pk(pk_columns: {id: $id}, _set: {status: $status}) { id } }`,
+    { id, status },
   );
-  return updated;
+}
+
+export async function markOrderSeen(id: string): Promise<void> {
+  await gql(
+    `mutation Seen($id: uuid!, $at: timestamptz!) { update_orders_by_pk(pk_columns: {id: $id}, _set: {seen_at: $at}) { id } }`,
+    { id, at: new Date().toISOString() },
+  );
 }
 
 // ======================= AUTH =======================
 
-interface LocalUserRecord {
-  id: string;
-  name: string;
-  email: string;
-  passwordHash: string;
-  isAdmin: boolean;
-}
-
-async function hashPasswordClient(password: string): Promise<string> {
-  if (typeof crypto !== "undefined" && crypto.subtle) {
-    const data = new TextEncoder().encode(`pubrubio1987:${password}`);
-    const digest = await crypto.subtle.digest("SHA-256", data);
-    return Array.from(new Uint8Array(digest))
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("");
-  }
-  return password;
+function sessionToUser(): AuthUser | null {
+  const nhost = getNhost();
+  const session = nhost?.getUserSession();
+  const u = session?.user;
+  if (!u) return null;
+  const claims = session.decodedToken?.["https://hasura.io/jwt/claims"] as
+    | Record<string, unknown>
+    | undefined;
+  const allowed = Array.isArray(claims?.["x-hasura-allowed-roles"])
+    ? (claims?.["x-hasura-allowed-roles"] as string[])
+    : u.roles;
+  return {
+    id: u.id,
+    name: u.displayName || (u.email ? u.email.split("@")[0] : "Cliente"),
+    email: u.email || "",
+    // Solo afecta a la interfaz: la seguridad real la aplica Hasura con el rol del JWT.
+    isAdmin: u.defaultRole === OWNER_ROLE && allowed.includes(OWNER_ROLE),
+  };
 }
 
 export async function getCurrentUser(): Promise<AuthUser | null> {
-  const services = getAppwriteServices();
-  if (services) {
-    try {
-      const account = await services.account.get();
-      const labels = Array.isArray(account.labels) ? account.labels : [];
-      const isAdmin =
-        labels.includes("admin") ||
-        account.email.toLowerCase() === APPWRITE_CONFIG.adminEmail;
-      return {
-        id: account.$id,
-        name: account.name || account.email.split("@")[0],
-        email: account.email,
-        isAdmin,
-      };
-    } catch {
-      return null;
-    }
+  const nhost = getNhost();
+  if (!nhost) return null;
+  try {
+    await nhost.refreshSession(60);
+  } catch {
+    // sesión caducada o sin red: se trata como invitado
   }
+  return sessionToUser();
+}
 
-  return readLocal<AuthUser | null>(STORAGE_KEYS.session, null);
+export function onAuthChange(callback: (user: AuthUser | null) => void): () => void {
+  const nhost = getNhost();
+  if (!nhost) return () => {};
+  return nhost.sessionStorage.onChange(() => callback(sessionToUser()));
+}
+
+function siteUrl(path: string): string {
+  return `${window.location.origin}${path}`;
 }
 
 export async function registerUser(
   name: string,
   email: string,
-  password: string
-): Promise<AuthUser> {
-  const normalizedEmail = email.trim().toLowerCase();
-  const services = getAppwriteServices();
-  if (services) {
-    await services.account.create(
-      services.ID.unique(),
-      normalizedEmail,
+  password: string,
+): Promise<{ user: AuthUser | null; needsVerification: boolean }> {
+  const nhost = requireNhost();
+  try {
+    const res = await nhost.auth.signUpEmailPassword({
+      email: email.trim().toLowerCase(),
       password,
-      name.trim()
-    );
-    await services.account.createEmailPasswordSession(normalizedEmail, password);
-    const user = await getCurrentUser();
-    if (!user) throw new Error("Session error");
-    return user;
+      options: {
+        displayName: name.trim(),
+        redirectTo: siteUrl("/"),
+      },
+    });
+    if (res.body.session) return { user: sessionToUser(), needsVerification: false };
+    return { user: null, needsVerification: true };
+  } catch (err) {
+    throw toDataError(err);
   }
-
-  const users = readLocal<LocalUserRecord[]>(STORAGE_KEYS.users, []);
-  if (
-    users.some((u) => u.email === normalizedEmail) ||
-    normalizedEmail === DEMO_ADMIN_CREDENTIALS.email
-  ) {
-    throw new Error("EMAIL_EXISTS");
-  }
-  const passwordHash = await hashPasswordClient(password);
-  const record: LocalUserRecord = {
-    id: `usr-${Date.now()}`,
-    name: name.trim(),
-    email: normalizedEmail,
-    passwordHash,
-    isAdmin: false,
-  };
-  writeLocal(STORAGE_KEYS.users, [...users, record]);
-  const session: AuthUser = {
-    id: record.id,
-    name: record.name,
-    email: record.email,
-    isAdmin: false,
-  };
-  writeLocal(STORAGE_KEYS.session, session);
-  return session;
 }
 
-export async function loginUser(
-  email: string,
-  password: string
-): Promise<AuthUser> {
-  const normalizedEmail = email.trim().toLowerCase();
-  const services = getAppwriteServices();
-  if (services) {
-    await services.account.createEmailPasswordSession(normalizedEmail, password);
-    const user = await getCurrentUser();
-    if (!user) throw new Error("INVALID_CREDENTIALS");
-    return user;
+export async function loginUser(email: string, password: string): Promise<AuthUser> {
+  const nhost = requireNhost();
+  try {
+    const res = await nhost.auth.signInEmailPassword({
+      email: email.trim().toLowerCase(),
+      password,
+    });
+    if (!res.body.session) throw new DataError("INVALID_CREDENTIALS");
+  } catch (err) {
+    throw toDataError(err);
   }
-
-  if (
-    normalizedEmail === DEMO_ADMIN_CREDENTIALS.email &&
-    password === DEMO_ADMIN_CREDENTIALS.password
-  ) {
-    const adminSession: AuthUser = {
-      id: "admin-pubrubio",
-      name: "Administrador Pub Rubio",
-      email: DEMO_ADMIN_CREDENTIALS.email,
-      isAdmin: true,
-    };
-    writeLocal(STORAGE_KEYS.session, adminSession);
-    return adminSession;
-  }
-
-  const users = readLocal<LocalUserRecord[]>(STORAGE_KEYS.users, []);
-  const passwordHash = await hashPasswordClient(password);
-  const match = users.find(
-    (u) => u.email === normalizedEmail && u.passwordHash === passwordHash
-  );
-  if (!match) {
-    throw new Error("INVALID_CREDENTIALS");
-  }
-
-  const session: AuthUser = {
-    id: match.id,
-    name: match.name,
-    email: match.email,
-    isAdmin: match.isAdmin,
-  };
-  writeLocal(STORAGE_KEYS.session, session);
-  return session;
+  const user = sessionToUser();
+  if (!user) throw new DataError("INVALID_CREDENTIALS");
+  return user;
 }
 
 export async function logoutUser(): Promise<void> {
-  const services = getAppwriteServices();
-  if (services) {
-    try {
-      await services.account.deleteSession("current");
-    } catch {
-      // ignore
+  const nhost = getNhost();
+  if (!nhost) return;
+  const session = nhost.getUserSession();
+  try {
+    if (session?.refreshToken) {
+      await nhost.auth.signOut({ refreshToken: session.refreshToken });
     }
+  } catch {
+    // aunque falle la red, se borra la sesión local
+  } finally {
+    nhost.clearSession();
   }
-  if (isBrowser()) {
-    window.localStorage.removeItem(STORAGE_KEYS.session);
+}
+
+export async function sendPasswordReset(email: string): Promise<void> {
+  const nhost = requireNhost();
+  try {
+    await nhost.auth.sendPasswordResetEmail({
+      email: email.trim().toLowerCase(),
+      options: { redirectTo: siteUrl("/reset-password") },
+    });
+  } catch (err) {
+    const e = toDataError(err);
+    // No revelamos si el correo existe o no (evita enumeración de usuarios).
+    if (e.code === "RATE_LIMIT" || e.code === "NETWORK" || e.code === "NOT_CONFIGURED") throw e;
+  }
+}
+
+/** Paso 2 del "¿has olvidado la contraseña?": canjea el token del enlace del correo. */
+export async function startPasswordResetSession(refreshToken: string): Promise<boolean> {
+  const nhost = requireNhost();
+  try {
+    const res = await nhost.auth.refreshToken({ refreshToken });
+    return Boolean(res.body?.accessToken);
+  } catch {
+    return false;
+  }
+}
+
+export async function changePassword(newPassword: string): Promise<void> {
+  const nhost = requireNhost();
+  try {
+    await nhost.auth.changeUserPassword({ newPassword });
+  } catch (err) {
+    throw toDataError(err);
   }
 }

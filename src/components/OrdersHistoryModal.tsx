@@ -9,6 +9,7 @@ import type { Order } from "@/types/menu";
 const STATUS_STYLE = {
   pending: "bg-amber-500/15 text-amber-500 border-amber-500/30",
   preparing: "bg-sky-500/15 text-sky-400 border-sky-500/30",
+  ready: "bg-violet-500/15 text-violet-500 border-violet-500/30",
   completed: "bg-emerald-500/15 text-emerald-500 border-emerald-500/30",
   cancelled: "bg-red-500/15 text-red-500 border-red-500/30",
 };
@@ -25,11 +26,8 @@ export function OrdersHistoryModal({
 
   if (!open) return null;
 
-  const visibleOrders = user
-    ? user.isAdmin
-      ? orders
-      : orders.filter((o) => o.userId === user.id)
-    : orders.slice(0, 8);
+  // Hasura ya filtra: cada cliente solo recibe sus propios pedidos.
+  const visibleOrders = user ? orders.filter((o) => user.isAdmin || o.userId === user.id) : [];
 
   const handleRepeat = (order: Order) => {
     let added = 0;

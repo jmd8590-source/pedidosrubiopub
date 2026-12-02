@@ -1,54 +1,46 @@
 # PUB RUBIO — Pedidos Online (Desde 1987)
 
-Aplicación web progresiva (**PWA**) 100% responsive para la gestión de carta y pedidos de **Pub Rubio**, lista para desplegar en **Vercel** y conectada a **Appwrite** (`rubiopubpedidos`).
+PWA responsive para pedir de la carta de **Pub Rubio** y recoger en barra. Frontend en **Next.js** (desplegado en **Vercel**) y backend en **Nhost** (PostgreSQL + Hasura GraphQL + Auth + tiempo real).
 
-## Características principales
+## Funcionalidades
 
-- **Carta oficial completa (38 platos)**: Montados (incluidos Nº15 Tortilla de patatas y bacón, Nº16 Perrito caliente y Nº17 Huevo con chorizo), Pannini, Hamburguesas de carne ibérica, Pizzas y Acompañamientos.
-- **Alérgenos exactos de la carta + filtro interactivo**: Iconografía vectorial para Gluten, Crustáceos/Marisco, Huevo, Pescado y Lácteos, con filtro para ocultar platos que contengan alérgenos seleccionados.
-- **Personalización de platos**: Los clientes pueden quitar ingredientes individuales y añadir notas para cocina antes de añadir al pedido.
-- **Traducción simultánea**: Español (`ES`), Inglés (`EN`) y Portugués (`PT`).
-- **Modo Claro y Oscuro**: Inspirado en papel artesanal y la pizarra clásica de Pub Rubio.
-- **Panel de Administración (`/admin`)**:
-  - Control de existencias (stock) y etiqueta **Novedad** en un clic.
-  - Alta, edición y eliminación de productos **y sus ingredientes**, precios y alérgenos.
-  - **Facturación mensual** con gráfica de evolución de 6 meses, KPIs, productos más vendidos y exportación a CSV.
-  - Gestión de pedidos internos (pago en barra en efectivo o tarjeta).
-  - **Generador de Cartel QR imprimible en folio A4** + descarga de QR en PNG.
-- **Accesibilidad WCAG 2.1 AA+**: Barra flotante con tamaño de fuente (100% / 112% / 125%), alto contraste, fuente para dislexia (`Atkinson Hyperlegible`), reducción de animaciones y resaltado de enlaces.
-- **Seguridad y Privacidad**: Cabeceras HTTP estrictas (CSP, HSTS, X-Frame-Options, Permissions-Policy), validación `zod`, banner de cookies RGPD/LSSI, Dependabot y CI en GitHub Actions.
-- **PWA instalable**: `manifest.webmanifest` + Service Worker con soporte offline.
+- **Carta completa (38 platos)** con alérgenos, filtro por alérgenos, búsqueda y personalización (quitar ingredientes, notas a cocina).
+- **Cuenta obligatoria para pedir**: registro, inicio de sesión, *¿Has olvidado la contraseña?* (enlace por correo → `/reset-password`).
+- **Aviso instantáneo al dueño**: pantalla completa parpadeando, sirena en bucle, vibración, notificación del sistema y título de la pestaña parpadeando hasta que se acepta. Llega por WebSocket (suscripción GraphQL) con sondeo de respaldo cada 20 s.
+- **El cliente ve el estado de su pedido en directo** (en cocina → listo para recoger…).
+- **Panel del dueño (`/admin`)**: facturación mensual + CSV, productos/stock/novedades, pedidos y cartel QR A4.
+- **Español, inglés y portugués**, **modo claro/oscuro**, **accesibilidad** (texto grande, alto contraste, fuente dislexia, sin animaciones, teclado y lector de pantalla), **tour guiado** (botón arriba a la derecha) y **política de privacidad/cookies** (RGPD).
 
----
+## Base de datos (Nhost)
 
-## Configuración de Appwrite (`rubiopubpedidos`)
+| Tabla | Contenido |
+|---|---|
+| `products` | Carta: nº, categoría, nombre/descr. ES·EN·PT, ingredientes, alérgenos, precio, stock, novedad, orden |
+| `orders` | Pedido: código `PR-0001`, usuario, nombre, teléfono, recogida, pago, notas, estado, total, nº artículos, visto por el dueño, fechas |
+| `order_items` | Líneas: producto, nombre y precio **copiados por la BD**, cantidad, ingredientes quitados, notas |
 
-La app incluye un **modo preview local** automático para probar todas las funciones de inmediato (Admin demo: `admin@pubrubio.es` / `PubRubio1987!`).
+Seguridad en la propia base de datos (`database/migrations/001_init.sql`, probada en `database/tests/`):
+- El precio y el total los calcula PostgreSQL; el navegador no puede falsearlos.
+- Los pedidos nacen siempre en `pending`, solo con usuario, máximo 5 cada 10 minutos.
+- Productos agotados rechazados; no se pueden añadir líneas a un pedido ya aceptado.
+- Permisos Hasura: `public` solo lee la carta; `user` crea y ve **solo sus** pedidos; `owner` ve todo y cambia estados.
 
-Para conectarla a tu proyecto real de Appwrite Cloud:
+### Puesta en marcha
 
-1. Crea un proyecto en Appwrite llamado **`rubiopubpedidos`**.
-2. Añade una plataforma Web con tu dominio de Vercel y `localhost`.
-3. Crea un usuario administrador en Appwrite Auth y asígnale la etiqueta (**Label**) `admin`.
-4. Copia `.env.example` a `.env.local` y completa:
-   ```env
-   NEXT_PUBLIC_SITE_URL=https://tu-dominio.vercel.app
-   NEXT_PUBLIC_APPWRITE_ENDPOINT=https://cloud.appwrite.io/v1
-   NEXT_PUBLIC_APPWRITE_PROJECT_ID=rubiopubpedidos
-   NEXT_PUBLIC_APPWRITE_DATABASE_ID=rubiopubpedidos_db
-   NEXT_PUBLIC_APPWRITE_PRODUCTS_COLLECTION_ID=products
-   NEXT_PUBLIC_APPWRITE_ORDERS_COLLECTION_ID=orders
-   NEXT_PUBLIC_ADMIN_EMAIL=admin@pubrubio.es
-   APPWRITE_API_KEY=tu_api_key_con_permisos_de_databases
-   ```
-5. Ejecuta el script automático para crear la base de datos, las colecciones y cargar los 38 productos de la carta:
-   ```bash
-   npm run setup:appwrite
-   ```
+1. Crea el proyecto en [app.nhost.io](https://app.nhost.io) (región Frankfurt `eu-central-1`).
+2. En GitHub → *Settings → Secrets and variables → Actions* crea: `NHOST_SUBDOMAIN`, `NHOST_REGION`, `NHOST_ADMIN_SECRET` y `OWNER_EMAIL` (correo del dueño).
+3. Ejecuta *Actions → “Nhost · Base de datos” → Run workflow*. Crea tablas, permisos y carga la carta.
+4. El dueño se registra en la app con ese correo y se vuelve a ejecutar el workflow para darle el rol `owner`.
+5. En Vercel: `NEXT_PUBLIC_NHOST_SUBDOMAIN` y `NEXT_PUBLIC_NHOST_REGION` (el *admin secret* **nunca** va a Vercel).
+6. En Nhost → *Settings → Authentication*: añade la URL de Vercel a *Client URL* y *Allowed redirect URLs* (necesario para los correos de verificación y recuperación).
 
-## Despliegue en Vercel
+## Desarrollo
 
-1. Sube el repositorio a GitHub.
-2. Importa `pedidosrubiopub` en Vercel.
-3. Añade las variables `NEXT_PUBLIC_*` en **Project Settings → Environment Variables** (no subas `APPWRITE_API_KEY` al entorno cliente).
-4. Despliega y usa la pestaña **Cartel QR A4** en `/admin` para imprimir el QR oficial de tu local.
+```bash
+npm ci
+npm run dev        # http://localhost:3000
+npm test           # pruebas unitarias
+npm run build      # compilación + ofuscación del código propio
+```
+
+CI (GitHub Actions): auditoría de dependencias, búsqueda de secretos, TypeScript, lint, tests, build y pruebas de seguridad de la BD sobre PostgreSQL real.

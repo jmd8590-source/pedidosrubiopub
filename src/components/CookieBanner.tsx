@@ -26,7 +26,7 @@ export function CookieBanner() {
         <section
           role="region"
           aria-label={t.cookies.title}
-          className="fixed bottom-4 right-4 left-4 sm:left-auto sm:max-w-md z-50 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-5 shadow-2xl"
+          className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 left-4 max-h-[80dvh] overflow-y-auto sm:left-auto sm:max-w-md z-50 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-5 shadow-2xl"
         >
           <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-surface)] text-[var(--accent-gold)]">

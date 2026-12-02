@@ -2,9 +2,7 @@ name: CI & Security Audit
 
 on:
   push:
-    branches: [main]
   pull_request:
-    branches: [main]
 
 permissions:
   contents: read
@@ -12,6 +10,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -25,8 +24,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Security audit (high & critical)
-        run: npm audit --audit-level=high
+      - name: Security audit (production deps, high & critical)
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Secret scan (no credentials committed)
+        run: |
+          if git grep -nIE "(x-hasura-admin-secret['\"]?\s*[:=]\s*['\"][^'\"$]{8,}|NHOST_ADMIN_SECRET=.{8,}|BEGIN (RSA|EC|OPENSSH) PRIVATE KEY)" -- . ':!.github/workflows/ci.yml'; then
+            echo "Posible secreto en el repositorio"; exit 1
+          fi
 
       - name: TypeScript check
         run: npx tsc --noEmit
@@ -34,5 +39,30 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Production build
+      - name: Unit tests
+        run: npm test
+
+      - name: Production build (+ obfuscation)
         run: npm run build
+
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Database security tests
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f database/tests/triggers.test.sql

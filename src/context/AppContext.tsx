@@ -14,7 +14,9 @@ import {
   fetchProducts,
   getCurrentUser,
   logoutUser,
+  onAuthChange,
 } from "@/lib/dataService";
+import { resetRealtime } from "@/lib/realtime";
 import type {
   AuthUser,
   CartItem,
@@ -148,8 +150,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshOrders = useCallback(async () => {
-    const list = await fetchOrders();
-    setOrders(list);
+    try {
+      const list = await fetchOrders();
+      setOrders(list);
+    } catch {
+      // Se mantiene la lista anterior si no hay red
+    }
   }, []);
 
   // Hydrate persisted client preferences & initial data
@@ -193,20 +199,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .then((list) => {
         if (active) setProducts(list);
       })
+      .catch(() => {
+        if (active) setToastMessage(TRANSLATIONS.es.errors.NETWORK);
+      })
       .finally(() => {
         if (active) setLoadingProducts(false);
       });
-    fetchOrders().then((list) => {
-      if (active) setOrders(list);
-    });
     getCurrentUser().then((u) => {
+      if (active) setUser(u);
+    });
+    const unsubscribeAuth = onAuthChange((u) => {
       if (active) setUser(u);
     });
 
     return () => {
       active = false;
+      unsubscribeAuth();
     };
   }, []);
+
+  // Pedidos: se cargan según el usuario (Hasura filtra por permisos)
+  const userId = user?.id;
+  useEffect(() => {
+    let active = true;
+    if (!userId) {
+      Promise.resolve().then(() => {
+        if (active) setOrders([]);
+      });
+      return () => {
+        active = false;
+      };
+    }
+    fetchOrders()
+      .then((list) => {
+        if (active) setOrders(list);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [userId]);
 
   // Apply theme, language, and accessibility attributes to <html>
   useEffect(() => {
@@ -367,8 +399,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    resetRealtime();
     await logoutUser();
     setUser(null);
+    setOrders([]);
   }, []);
 
   const cartCount = useMemo(

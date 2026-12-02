@@ -1,4 +1,5 @@
 import type { AllergenId, CategoryId, Locale, OrderStatus } from "@/types/menu";
+import { EXTRA_TRANSLATIONS, type ExtraTranslationDictionary } from "@/i18n/extra";
 
 export const CATEGORY_ORDER: CategoryId[] = [
   "montados",
@@ -67,7 +68,7 @@ export function translateIngredient(ingredient: string, locale: Locale): string 
   return INGREDIENT_TRANSLATIONS[ingredient]?.[locale] ?? ingredient;
 }
 
-export interface TranslationDictionary {
+export interface BaseTranslationDictionary {
   brand: {
     title: string;
     since: string;
@@ -165,7 +166,6 @@ export interface TranslationDictionary {
     switchToRegister: string;
     switchToLogin: string;
     continueAsGuest: string;
-    demoAdminHint: string;
     errorInvalid: string;
     errorExists: string;
     errorGeneric: string;
@@ -251,7 +251,7 @@ export interface TranslationDictionary {
       posterFooter: string;
     };
     modeLocalBadge: string;
-    modeAppwriteBadge: string;
+    modeLiveBadge: string;
   };
   accessibility: {
     title: string;
@@ -286,7 +286,7 @@ export interface TranslationDictionary {
   };
 }
 
-export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
+const BASE_TRANSLATIONS: Record<Locale, BaseTranslationDictionary> = {
   es: {
     brand: {
       title: "PUB RUBIO",
@@ -399,8 +399,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
         "Tu pedido ya está en nuestro sistema. Muestra este código en barra al recogerlo.",
       orderCodeLabel: "Código de recogida",
       newOrder: "Hacer otro pedido",
-      guestNote: "Pidiendo como invitado",
-      loginForHistory: "Inicia sesión para guardar tu historial",
+      guestNote: "Para hacer el pedido necesitas una cuenta",
+      loginForHistory: "Entrar o registrarse",
     },
     auth: {
       titleLogin: "Iniciar sesión",
@@ -408,13 +408,12 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       subtitle: "Accede a tu historial de pedidos o entra como administrador.",
       nameLabel: "Nombre completo",
       emailLabel: "Correo electrónico",
-      passwordLabel: "Contraseña (mín. 8 caracteres)",
+      passwordLabel: "Contraseña",
       submitLogin: "Entrar",
       submitRegister: "Crear cuenta",
       switchToRegister: "¿No tienes cuenta? Regístrate",
       switchToLogin: "¿Ya tienes cuenta? Inicia sesión",
-      continueAsGuest: "Continuar como invitado",
-      demoAdminHint: "Modo preview local — Admin: admin@pubrubio.es / PubRubio1987!",
+      continueAsGuest: "Seguir viendo la carta",
       errorInvalid: "Correo o contraseña incorrectos.",
       errorExists: "Ya existe una cuenta con ese correo.",
       errorGeneric: "No se pudo completar la operación. Revisa los datos.",
@@ -427,6 +426,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       status: {
         pending: "Recibido",
         preparing: "En cocina",
+        ready: "Listo para recoger",
         completed: "Entregado",
         cancelled: "Cancelado",
       },
@@ -506,8 +506,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
         posterStep3: "3. Recoge y paga en barra",
         posterFooter: "Carta disponible en Español · English · Português",
       },
-      modeLocalBadge: "Modo Preview Local (configura .env.local para Appwrite)",
-      modeAppwriteBadge: "Conectado a Appwrite: rubiopubpedidos",
+      modeLocalBadge: "Sin conexión al servidor (configura Nhost)",
+      modeLiveBadge: "Conectado a Nhost · tiempo real",
     },
     accessibility: {
       title: "Accesibilidad (WCAG 2.1)",
@@ -538,7 +538,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
     },
     footer: {
       rights: "Pub Rubio · Desde 1987 · Todos los derechos reservados.",
-      securityNote: "Conexión protegida · Appwrite Cloud · PWA instalable",
+      securityNote: "Conexión cifrada · PWA instalable",
       allergensDisclaimer:
         "Información de alérgenos conforme al Reglamento (UE) 1169/2011. Si tienes una alergia severa, avisa en barra.",
     },
@@ -656,8 +656,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
         "Your order is registered in our system. Show this code at the bar when picking it up.",
       orderCodeLabel: "Pickup code",
       newOrder: "Start another order",
-      guestNote: "Ordering as guest",
-      loginForHistory: "Sign in to save your order history",
+      guestNote: "You need an account to place your order",
+      loginForHistory: "Sign in or register",
     },
     auth: {
       titleLogin: "Sign in",
@@ -665,13 +665,12 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       subtitle: "Access your order history or sign in as administrator.",
       nameLabel: "Full name",
       emailLabel: "Email address",
-      passwordLabel: "Password (min. 8 characters)",
+      passwordLabel: "Password",
       submitLogin: "Sign in",
       submitRegister: "Create account",
       switchToRegister: "Don't have an account? Register",
       switchToLogin: "Already have an account? Sign in",
-      continueAsGuest: "Continue as guest",
-      demoAdminHint: "Local preview mode — Admin: admin@pubrubio.es / PubRubio1987!",
+      continueAsGuest: "Keep browsing the menu",
       errorInvalid: "Invalid email or password.",
       errorExists: "An account with that email already exists.",
       errorGeneric: "Could not complete request. Please check your details.",
@@ -684,6 +683,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       status: {
         pending: "Received",
         preparing: "Preparing",
+        ready: "Ready for pickup",
         completed: "Completed",
         cancelled: "Cancelled",
       },
@@ -763,8 +763,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
         posterStep3: "3. Collect & pay at the bar",
         posterFooter: "Menu available in Español · English · Português",
       },
-      modeLocalBadge: "Local Preview Mode (add .env.local for Appwrite)",
-      modeAppwriteBadge: "Connected to Appwrite: rubiopubpedidos",
+      modeLocalBadge: "Not connected to the server (configure Nhost)",
+      modeLiveBadge: "Connected to Nhost · real time",
     },
     accessibility: {
       title: "Accessibility (WCAG 2.1)",
@@ -795,7 +795,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
     },
     footer: {
       rights: "Pub Rubio · Since 1987 · All rights reserved.",
-      securityNote: "Secured connection · Appwrite Cloud · Installable PWA",
+      securityNote: "Encrypted connection · Installable PWA",
       allergensDisclaimer:
         "Allergen details per EU Regulation 1169/2011. Please notify our bar staff in case of severe allergies.",
     },
@@ -913,8 +913,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
         "O seu pedido já está no nosso sistema. Mostre este código no balcão ao levantar.",
       orderCodeLabel: "Código de levantamento",
       newOrder: "Fazer outro pedido",
-      guestNote: "A pedir como convidado",
-      loginForHistory: "Inicie sessão para guardar o histórico",
+      guestNote: "Precisa de uma conta para fazer o pedido",
+      loginForHistory: "Entrar ou registar-se",
     },
     auth: {
       titleLogin: "Iniciar sessão",
@@ -922,13 +922,12 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       subtitle: "Aceda ao seu histórico de pedidos ou entre como administrador.",
       nameLabel: "Nome completo",
       emailLabel: "Endereço de e-mail",
-      passwordLabel: "Palavra-passe (mín. 8 caracteres)",
+      passwordLabel: "Palavra-passe",
       submitLogin: "Entrar",
       submitRegister: "Criar conta",
       switchToRegister: "Não tem conta? Registe-se",
       switchToLogin: "Já tem conta? Inicie sessão",
-      continueAsGuest: "Continuar como convidado",
-      demoAdminHint: "Modo preview local — Admin: admin@pubrubio.es / PubRubio1987!",
+      continueAsGuest: "Continuar a ver a carta",
       errorInvalid: "E-mail ou palavra-passe incorretos.",
       errorExists: "Já existe uma conta com este e-mail.",
       errorGeneric: "Não foi possível concluir o pedido. Verifique os dados.",
@@ -941,6 +940,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       status: {
         pending: "Recebido",
         preparing: "Na cozinha",
+        ready: "Pronto para levantar",
         completed: "Entregue",
         cancelled: "Cancelado",
       },
@@ -1020,8 +1020,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
         posterStep3: "3. Levante e pague no balcão",
         posterFooter: "Carta disponível em Español · English · Português",
       },
-      modeLocalBadge: "Modo Preview Local (configure .env.local para Appwrite)",
-      modeAppwriteBadge: "Ligado ao Appwrite: rubiopubpedidos",
+      modeLocalBadge: "Sem ligação ao servidor (configure o Nhost)",
+      modeLiveBadge: "Ligado ao Nhost · tempo real",
     },
     accessibility: {
       title: "Acessibilidade (WCAG 2.1)",
@@ -1052,7 +1052,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
     },
     footer: {
       rights: "Pub Rubio · Desde 1987 · Todos os direitos reservados.",
-      securityNote: "Ligação protegida · Appwrite Cloud · PWA instalável",
+      securityNote: "Ligação cifrada · PWA instalável",
       allergensDisclaimer:
         "Informação sobre alergénios segundo o Regulamento (UE) 1169/2011. Em caso de alergia grave, avise no balcão.",
     },
@@ -1062,3 +1062,12 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
 export function formatPrice(amount: number): string {
   return `${amount.toFixed(2).replace(".", ",")}€`;
 }
+
+export type TranslationDictionary = BaseTranslationDictionary &
+  ExtraTranslationDictionary;
+
+export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
+  es: { ...BASE_TRANSLATIONS.es, ...EXTRA_TRANSLATIONS.es },
+  en: { ...BASE_TRANSLATIONS.en, ...EXTRA_TRANSLATIONS.en },
+  pt: { ...BASE_TRANSLATIONS.pt, ...EXTRA_TRANSLATIONS.pt },
+};

@@ -6,6 +6,8 @@ import {
   Outfit,
 } from "next/font/google";
 import { AppProvider } from "@/context/AppContext";
+import { RealtimeManager } from "@/components/realtime/RealtimeManager";
+import { GuidedTour } from "@/components/GuidedTour";
 import "./globals.css";
 
 const fraunces = Fraunces({
@@ -62,6 +64,7 @@ export const viewport: Viewport = {
   ],
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({
@@ -77,7 +80,11 @@ export default function RootLayout({
     >
       <body className="min-h-full flex flex-col">
         <div className="grain-overlay no-print" aria-hidden="true" />
-        <AppProvider>{children}</AppProvider>
+        <AppProvider>
+          {children}
+          <RealtimeManager />
+          <GuidedTour />
+        </AppProvider>
       </body>
     </html>
   );

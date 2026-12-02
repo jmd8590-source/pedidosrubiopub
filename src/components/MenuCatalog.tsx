@@ -177,7 +177,7 @@ export function MenuCatalog({
         aria-label={t.nav.menu}
         className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8"
       >
-        <div className="rubio-surface rounded-2xl p-4 sm:p-5">
+        <div className="rubio-surface rounded-2xl p-4 sm:p-5" data-tour="filters">
           {/* Row 1: Search + Novelty toggle */}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="relative flex-1">
@@ -328,7 +328,11 @@ export function MenuCatalog({
         ) : (
           <div className="mt-6 space-y-12">
             {groupedByCategory.map(({ category, items }, catIdx) => (
-              <section key={category} aria-labelledby={`cat-heading-${category}`}>
+              <section
+                key={category}
+                aria-labelledby={`cat-heading-${category}`}
+                data-tour={catIdx === 0 ? "menu" : undefined}
+              >
                 <div className="flex flex-wrap items-end justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
                   <div>
                     <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--accent-gold)]">

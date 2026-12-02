@@ -1,0 +1,51 @@
+name: Nhost · Base de datos
+
+# Aplica el esquema, los permisos y la carta en Nhost.
+# Requiere estos secretos en GitHub → Settings → Secrets and variables → Actions:
+#   NHOST_SUBDOMAIN, NHOST_REGION, NHOST_ADMIN_SECRET y (opcional) OWNER_EMAIL
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "database/**"
+      - "scripts/nhost-setup.mjs"
+      - ".github/workflows/nhost-setup.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nhost-setup
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NHOST_SUBDOMAIN: ${{ secrets.NHOST_SUBDOMAIN }}
+      NHOST_REGION: ${{ secrets.NHOST_REGION }}
+      NHOST_ADMIN_SECRET: ${{ secrets.NHOST_ADMIN_SECRET }}
+      OWNER_EMAIL: ${{ secrets.OWNER_EMAIL }}
+    steps:
+      - name: Comprobar secretos
+        id: check
+        run: |
+          if [ -z "$NHOST_SUBDOMAIN" ] || [ -z "$NHOST_REGION" ] || [ -z "$NHOST_ADMIN_SECRET" ]; then
+            echo "Faltan secretos de Nhost: se omite la configuración."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.ready == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.ready == 'true'
+        with:
+          node-version: "22"
+
+      - name: Aplicar esquema, permisos y carta
+        if: steps.check.outputs.ready == 'true'
+        run: node scripts/nhost-setup.mjs

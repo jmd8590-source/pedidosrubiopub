@@ -28,6 +28,7 @@ import { QrPosterA4 } from "@/components/admin/QrPosterA4";
 import { AllergenIcon } from "@/components/BrandArt";
 import {
   createProduct,
+  DataError,
   deleteProduct,
   getDataSourceMode,
   updateOrderStatus,
@@ -77,49 +78,74 @@ export default function AdminDashboardPage() {
     return orders.filter((o) => o.status === orderStatusFilter);
   }, [orders, orderStatusFilter]);
 
+  const reportError = (err: unknown) =>
+    showToast(err instanceof DataError ? t.errors[err.code] : t.errors.UNKNOWN);
+
   const handleSaveProduct = async (
     payload: Omit<Product, "id">,
     existingId?: string
   ) => {
-    if (existingId) {
-      await updateProduct(existingId, payload);
-      showToast(`✓ ${payload.name[locale]}`);
-    } else {
-      await createProduct(payload);
-      showToast(`+ ${payload.name[locale]}`);
+    try {
+      if (existingId) {
+        const current = products.find((p) => p.id === existingId);
+        await updateProduct(existingId, payload, current);
+        showToast(`✓ ${payload.name[locale]}`);
+      } else {
+        await createProduct(payload);
+        showToast(`+ ${payload.name[locale]}`);
+      }
+      await refreshProducts();
+    } catch (err) {
+      reportError(err);
+      throw err;
     }
-    await refreshProducts();
   };
 
   const handleToggleStock = async (product: Product) => {
-    await updateProduct(product.id, { inStock: !product.inStock });
-    await refreshProducts();
-    showToast(
-      `${product.name[locale]}: ${
-        !product.inStock ? t.menu.inStock : t.menu.outOfStock
-      }`
-    );
+    try {
+      await updateProduct(product.id, { inStock: !product.inStock }, product);
+      await refreshProducts();
+      showToast(
+        `${product.name[locale]}: ${
+          !product.inStock ? t.menu.inStock : t.menu.outOfStock
+        }`
+      );
+    } catch (err) {
+      reportError(err);
+    }
   };
 
   const handleToggleNew = async (product: Product) => {
-    await updateProduct(product.id, { isNew: !product.isNew });
-    await refreshProducts();
+    try {
+      await updateProduct(product.id, { isNew: !product.isNew }, product);
+      await refreshProducts();
+    } catch (err) {
+      reportError(err);
+    }
   };
 
   const handleDeleteProduct = async (product: Product) => {
     if (!window.confirm(t.admin.products.confirmDelete)) return;
-    await deleteProduct(product.id);
-    await refreshProducts();
-    showToast(`− ${product.name[locale]}`);
+    try {
+      await deleteProduct(product.id);
+      await refreshProducts();
+      showToast(`− ${product.name[locale]}`);
+    } catch (err) {
+      reportError(err);
+    }
   };
 
   const handleChangeOrderStatus = async (
     orderId: string,
     status: OrderStatus
   ) => {
-    await updateOrderStatus(orderId, status);
-    await refreshOrders();
-    showToast(`✓ ${t.orders.status[status]}`);
+    try {
+      await updateOrderStatus(orderId, status);
+      await refreshOrders();
+      showToast(`✓ ${t.orders.status[status]}`);
+    } catch (err) {
+      reportError(err);
+    }
   };
 
   return (
@@ -138,11 +164,6 @@ export default function AdminDashboardPage() {
             <p className="mt-2 text-sm text-[var(--fg-secondary)]">
               {t.admin.lockedSubtitle}
             </p>
-            {dataMode === "local" && (
-              <p className="mt-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 font-mono text-xs text-[var(--fg-secondary)]">
-                {t.auth.demoAdminHint}
-              </p>
-            )}
             <div className="mt-6 flex flex-wrap justify-center gap-3">
               <button
                 type="button"
@@ -181,13 +202,13 @@ export default function AdminDashboardPage() {
 
               <span
                 className={`inline-flex items-center self-start rounded-full border px-3 py-1 font-mono text-[11px] font-semibold ${
-                  dataMode === "appwrite"
+                  dataMode === "nhost"
                     ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-500"
                     : "border-[var(--accent-gold)]/50 bg-[var(--accent-gold)]/10 text-[var(--accent-gold)]"
                 }`}
               >
-                {dataMode === "appwrite"
-                  ? t.admin.modeAppwriteBadge
+                {dataMode === "nhost"
+                  ? t.admin.modeLiveBadge
                   : t.admin.modeLocalBadge}
               </span>
             </div>
@@ -195,7 +216,8 @@ export default function AdminDashboardPage() {
             {/* Tabs */}
             <div
               role="tablist"
-              aria-label="Secciones de administración"
+              data-tour="admin-tabs"
+              aria-label={t.admin.title}
               className="no-print flex flex-wrap gap-2"
             >
               {(
@@ -212,6 +234,7 @@ export default function AdminDashboardPage() {
                     key={tabKey}
                     type="button"
                     role="tab"
+                    data-tour={`tab-${tabKey}`}
                     aria-selected={active}
                     onClick={() => setActiveTab(tabKey)}
                     className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition-all ${
@@ -376,6 +399,7 @@ export default function AdminDashboardPage() {
                     <option value="all">{t.admin.orders.allStatuses}</option>
                     <option value="pending">{t.orders.status.pending}</option>
                     <option value="preparing">{t.orders.status.preparing}</option>
+                    <option value="ready">{t.orders.status.ready}</option>
                     <option value="completed">{t.orders.status.completed}</option>
                     <option value="cancelled">{t.orders.status.cancelled}</option>
                   </select>
@@ -424,6 +448,9 @@ export default function AdminDashboardPage() {
                             </option>
                             <option value="preparing">
                               {t.orders.status.preparing}
+                            </option>
+                            <option value="ready">
+                              {t.orders.status.ready}
                             </option>
                             <option value="completed">
                               {t.orders.status.completed}

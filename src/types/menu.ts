@@ -52,7 +52,12 @@ export interface OrderItemSnapshot {
   notes: string;
 }
 
-export type OrderStatus = "pending" | "preparing" | "completed" | "cancelled";
+export type OrderStatus =
+  | "pending"
+  | "preparing"
+  | "ready"
+  | "completed"
+  | "cancelled";
 
 export type PickupType = "bar" | "takeaway";
 
@@ -70,6 +75,8 @@ export interface Order {
   items: OrderItemSnapshot[];
   total: number;
   status: OrderStatus;
+  itemsCount?: number;
+  seenAt?: string | null;
   createdAt: string;
 }
 

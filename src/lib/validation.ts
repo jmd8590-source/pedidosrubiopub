@@ -80,7 +80,7 @@ export const orderInputSchema = z.object({
 
 export const authCredentialsSchema = z.object({
   email: z.string().email().max(120).transform((v) => v.trim().toLowerCase()),
-  password: z.string().min(8).max(100),
+  password: z.string().min(9).max(100),
   name: z
     .string()
     .min(2)
