@@ -13,13 +13,33 @@ if (process.env.SKIP_OBFUSCATION === "1") {
   process.exit(0);
 }
 
-// En local Next deja los archivos en .next; en Vercel también pueden estar ya copiados en .vercel/output
+// Busca las carpetas "static/chunks" generadas por Next (en local están en .next;
+// en Vercel el adaptador de compilación puede moverlas a .vercel/output u otra ruta).
+async function findChunkDirs(dir, depth = 0, out = []) {
+  if (depth > 7 || !existsSync(dir)) return out;
+  let entries = [];
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const e of entries) {
+    if (!e.isDirectory() || e.name === "node_modules" || e.name === "cache" || e.name === "server") continue;
+    const full = path.join(dir, e.name);
+    if (e.name === "chunks" && path.basename(dir) === "static") out.push(full);
+    else await findChunkDirs(full, depth + 1, out);
+  }
+  return out;
+}
 const CANDIDATES = [
-  ".next/static/chunks",
-  ".vercel/output/static/_next/static/chunks",
-].map((p) => path.resolve(p)).filter((p) => existsSync(p));
+  ...(await findChunkDirs(path.resolve(".next"))),
+  ...(await findChunkDirs(path.resolve(".vercel"))),
+];
 if (CANDIDATES.length === 0) {
+  const show = async (d) => (existsSync(d) ? (await readdir(d)).join(", ") : "(no existe)");
   console.error("✗ No se encontraron los archivos compilados para ofuscar");
+  console.error(`  .next: ${await show(".next")}`);
+  console.error(`  .vercel: ${await show(".vercel")}`);
   process.exit(1);
 }
 const MAX_BYTES = 400_000; // los chunks grandes son librerías de terceros
